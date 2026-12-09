@@ -71,6 +71,16 @@ python -m pip install pytest
 python -m pytest -v
 ```
 
+### Validate the registry CSV
+
+```powershell
+python validate_csv.py data/hostname_registry.example.csv
+# or, for the real local registry after saves:
+python validate_csv.py data/hostname_registry.csv
+```
+
+The command exits with code 0 when the CSV is valid and 1 when it is missing or invalid (suitable for CI).
+
 Detailed setup, virtual-environment notes and troubleshooting are in
 Section 7 and Section 12.
 
@@ -189,7 +199,7 @@ hostname-generator/
 ├── duplicate_checker.py
 ├── registry_store.py
 ├── config/
-│   └── options.json
+│   └── inputs.json
 ├── data/
 │   ├── hostname_registry.example.json
 │   └── hostname_registry.json
@@ -275,18 +285,18 @@ python -m streamlit --version
 
 The initial version uses local configuration and registry files.
 
-- `config/options.json` — configured department, location and site options.
+- `config/inputs.json` — default/prefilled input values for department,
+  location, site and server IP (editable outside the code).
 - `data/hostname_registry.json` — locally recorded hostname/IP entries.
-- `data/hostname_registry.example.json` — committed empty template; copy it to
-  create a fresh local registry.
-- CSV — used for import/export where implemented.
+- `data/hostname_registry.csv` — CSV copy kept in sync on every successful save (local, gitignored).
+- `data/hostname_registry.example.json` / `data/hostname_registry.example.csv` — committed empty/example templates; copy to create a fresh local registry.
+- `validate_csv.py` — validates a registry CSV (used locally and later in CI).
 
-The application should handle missing, malformed or inaccessible files with a clear message. It must not silently discard existing records. Keep sample data distinct from real registry data.
+The application should handle missing, malformed or inaccessible files with a clear message. It must not silently discard existing records. Keep sample data distinct from real registry data. When saving, the record is validated and the JSON + CSV are only written after the CSV passes validation.
 
-Configuration is validated: each option list must be non-empty, must contain
-only non-empty strings, and must not contain duplicates. Defaults are matched
-case-insensitively and must exist in their lists. Malformed configuration stops
-the app with a clear message instead of guessing.
+Input defaults are loaded from `config/inputs.json`. If the file is missing,
+the app still starts with empty inputs. Malformed configuration stops the app
+with a clear message instead of guessing.
 
 A missing registry file is treated as an empty registry (first run). Malformed
 JSON, invalid hostname/IP entries and read errors are reported clearly, and
@@ -342,11 +352,11 @@ This document describes the intended application and staged development plan. Up
 | Agreed naming convention | Defined |
 | Python + Streamlit direction | Selected |
 | Streamlit UI | Implemented — Phase 1 (inputs, generate, copy, reset, error messages) |
-| Hostname-generation service | Implemented — manually verified; automated tests pending (Phase 2) |
-| CSV/JSON duplicate checking | Implemented — read-only checks verified manually (save pending Phase 3) |
-| Configurable department/location/site options | Implemented — validated `config/options.json`, sidebar summary, naming-convention help |
-| Local history and save | Implemented — explicit save, atomic write, search and CSV export verified |
-| Automated tests | Implemented — Phase 2–4, 87 pytest tests |
+| Hostname-generation service | Implemented — verified by automated tests |
+| Duplicate checking | Implemented — read-only local checks verified |
+| Input defaults in config | Implemented — editable `config/inputs.json` (not hardcoded in code) |
+| Local history and save | Implemented — explicit save, atomic JSON+CSV write, CSV validation, search and CSV export verified |
+| Automated tests | Implemented — Phase 2–4, 80+ pytest tests + CSV validator CLI |
 | SQLite | Optional future phase |
 | FastAPI API | Optional future phase |
 | Docker | Future phase |

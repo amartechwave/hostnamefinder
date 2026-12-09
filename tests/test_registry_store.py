@@ -16,6 +16,8 @@ from registry_store import (
     export_csv,
     records_to_csv,
     save_record,
+    validate_csv_file,
+    validate_csv_text,
 )
 
 FIXED_TIME = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
@@ -180,3 +182,47 @@ def test_export_csv_reports_write_failure(tmp_path: Path) -> None:
 
     with pytest.raises(SaveError, match="Could not export CSV"):
         export_csv(load_registry("missing.json"), blocker / "out.csv")
+
+
+def test_save_writes_a_valid_csv_copy_next_to_the_registry(tmp_path: Path) -> None:
+    registry_path = tmp_path / "registry.json"
+
+    save_record(_candidate(), registry_path, recorded_at=FIXED_TIME)
+
+    csv_path = registry_path.with_suffix(".csv")
+    assert csv_path.is_file()
+    validation = validate_csv_file(csv_path)
+    assert validation.is_valid, validation.errors
+    assert validation.row_count == 1
+    assert "VDI-HYD-HYD-145,10.20.30.145" in csv_path.read_text(encoding="utf-8")
+
+
+def test_csv_validation_rejects_mismatched_hostname_fields() -> None:
+    csv_text = (
+        ",".join(CSV_COLUMNS)
+        + "\n"
+        + "DBX-HYD-HYD-145,10.20.30.145,VDI,HYD,HYD,2026-12-09T12:00:00Z\n"
+    )
+
+    validation = validate_csv_text(csv_text)
+
+    assert not validation.is_valid
+    assert any("not in DDD-LLL-SSS-NNN format" in error for error in validation.errors)
+
+
+def test_csv_validation_rejects_duplicate_hostnames_and_ips() -> None:
+    row = "VDI-HYD-HYD-145,10.20.30.145,VDI,HYD,HYD,2026-12-09T12:00:00Z\n"
+    csv_text = ",".join(CSV_COLUMNS) + "\n" + row + row
+
+    validation = validate_csv_text(csv_text)
+
+    assert not validation.is_valid
+    assert any("duplicate hostname" in error for error in validation.errors)
+    assert any("duplicate IP" in error for error in validation.errors)
+
+
+def test_csv_validation_rejects_a_wrong_header() -> None:
+    validation = validate_csv_text("hostname,ip\nVDI-HYD-HYD-145,10.20.30.145\n")
+
+    assert not validation.is_valid
+    assert any("CSV header must be" in error for error in validation.errors)

@@ -9,18 +9,17 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
 
 import streamlit as st
 
-from config_loader import ConfigError, load_options
+from config_loader import ConfigError, load_inputs
 from duplicate_checker import DuplicateReport, RegistryError, check_duplicates, load_registry
 from hostname_service import Hostname, HostnameError, generate_hostname
 from registry_store import SaveError, records_to_csv, save_record
 
 LOGGER = logging.getLogger("hostname_generator")
 
-CONFIG_PATH = Path(__file__).resolve().parent / "config" / "options.json"
+CONFIG_PATH = Path(__file__).resolve().parent / "config" / "inputs.json"
 REGISTRY_PATH = Path(__file__).resolve().parent / "data" / "hostname_registry.json"
 
 
@@ -34,24 +33,15 @@ def _configure_logging() -> None:
 
 
 @st.cache_data(show_spinner=False)
-def _load_options_cached(path: str) -> dict[str, Any]:
+def _load_inputs_cached(path: str) -> dict[str, str]:
     """Cache the small configuration file across reruns."""
-    return load_options(path)
+    return load_inputs(path)
 
 
-def _init_state(options: dict[str, Any], defaults: dict[str, Any]) -> None:
+def _init_state(defaults: dict[str, str]) -> None:
     """Seed widget state from config defaults on first load and after reset."""
-    pairs = (
-        ("departments", "department"),
-        ("locations", "location"),
-        ("sites", "site"),
-    )
-    for list_key, state_key in pairs:
-        default_value = defaults.get(state_key)
-        if default_value not in options[list_key]:
-            default_value = options[list_key][0]
-        st.session_state.setdefault(state_key, default_value)
-    st.session_state.setdefault("ip_address", str(defaults.get("ip_address", "")))
+    for key in ("department", "location", "site", "ip_address"):
+        st.session_state.setdefault(key, defaults.get(key, ""))
 
 
 def _reset_form() -> None:
@@ -195,7 +185,7 @@ def _render_save() -> None:
         key="save_button",
         disabled=bool(blocked) or recorded,
         on_click=_save_current,
-        help="Writes this hostname and IP to data/hostname_registry.json.",
+        help="Writes this hostname and IP to data/hostname_registry.json and the CSV copy.",
     )
 
     if not recorded:
@@ -291,7 +281,7 @@ def _render_status() -> None:
     )
 
 
-def _render_sidebar(options: dict[str, Any]) -> None:
+def _render_sidebar() -> None:
     """Persistent context: convention, status meanings and config summary."""
     with st.sidebar:
         st.header("About")
@@ -306,11 +296,8 @@ def _render_sidebar(options: dict[str, Any]) -> None:
             "- **Recorded** — saved successfully"
         )
         st.divider()
-        st.caption(f"Departments: {len(options['departments'])}")
-        st.caption(f"Locations: {len(options['locations'])}")
-        st.caption(f"Sites: {len(options['sites'])}")
-        st.caption("Config: `config/options.json`")
-        st.caption("Registry: `data/hostname_registry.json`")
+        st.caption("Input defaults: `config/inputs.json`")
+        st.caption("Registry: `data/hostname_registry.json` + `.csv`")
         st.divider()
         st.caption(
             "This helper does not provision servers, allocate IP addresses, "
@@ -349,35 +336,34 @@ def main() -> None:
         )
 
     try:
-        options = _load_options_cached(str(CONFIG_PATH))
+        defaults = _load_inputs_cached(str(CONFIG_PATH))
     except ConfigError as exc:
         LOGGER.error("Configuration error: %s", exc)
         st.error(str(exc))
         st.stop()
 
-    _render_sidebar(options)
-    defaults = options["defaults"]
-    _init_state(options, defaults)
+    _render_sidebar()
+    _init_state(defaults)
 
     with st.form("hostname_form"):
         col_department, col_location, col_site = st.columns(3)
-        department = col_department.selectbox(
+        department = col_department.text_input(
             "Department",
-            options["departments"],
             key="department",
-            help="The first three characters are used as DDD.",
+            placeholder="VDI",
+            help="Type the department name. The first three characters are used as DDD.",
         )
-        location = col_location.selectbox(
+        location = col_location.text_input(
             "Location",
-            options["locations"],
             key="location",
-            help="The first three characters are used as LLL.",
+            placeholder="Hyderabad",
+            help="Type the location name. The first three characters are used as LLL.",
         )
-        site = col_site.selectbox(
+        site = col_site.text_input(
             "Site",
-            options["sites"],
             key="site",
-            help="The first three characters are used as SSS.",
+            placeholder="HYD",
+            help="Type the site name. The first three characters are used as SSS.",
         )
         ip_address = st.text_input(
             "Server IPv4 address",

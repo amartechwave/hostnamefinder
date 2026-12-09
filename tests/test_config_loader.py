@@ -1,4 +1,4 @@
-"""Tests for configuration loading, normalization and validation."""
+"""Tests for input default configuration loading and validation."""
 
 from __future__ import annotations
 
@@ -7,121 +7,86 @@ from pathlib import Path
 
 import pytest
 
-from config_loader import ConfigError, load_options, parse_options
+from config_loader import ConfigError, load_inputs, parse_inputs
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _write_config(tmp_path: Path, raw: object) -> Path:
-    path = tmp_path / "options.json"
+    path = tmp_path / "inputs.json"
     path.write_text(json.dumps(raw), encoding="utf-8")
     return path
 
 
-def _valid_raw() -> dict[str, object]:
-    return {
-        "departments": ["VDI", "Database"],
-        "locations": ["Hyderabad", "Bengaluru"],
-        "sites": ["HYD", "BLR"],
-    }
+def test_project_inputs_file_loads_expected_defaults() -> None:
+    defaults = load_inputs(PROJECT_ROOT / "config" / "inputs.json")
 
-
-def test_project_configuration_loads_with_expected_defaults() -> None:
-    options = load_options(PROJECT_ROOT / "config" / "options.json")
-
-    assert options["defaults"] == {
+    assert defaults == {
         "department": "VDI",
         "location": "Hyderabad",
         "site": "HYD",
         "ip_address": "10.20.30.145",
     }
-    assert len(options["departments"]) >= 3
 
 
-def test_valid_configuration_without_defaults(tmp_path: Path) -> None:
-    options = load_options(_write_config(tmp_path, _valid_raw()))
+def test_flat_configuration_is_supported(tmp_path: Path) -> None:
+    raw = {
+        "department": " vdi ",
+        "location": " Hyderabad ",
+        "site": " hyd ",
+        "ip_address": " 10.20.30.7 ",
+    }
 
-    assert options["defaults"] == {}
-    assert options["departments"] == ["VDI", "Database"]
+    defaults = load_inputs(_write_config(tmp_path, raw))
 
-
-def test_values_are_trimmed_and_defaults_are_canonicalized(tmp_path: Path) -> None:
-    raw = _valid_raw()
-    raw["departments"] = ["  vdi  ", "Database"]
-    raw["defaults"] = {"department": "VDI", "location": "hyderabad", "site": " hyd "}
-
-    options = load_options(_write_config(tmp_path, raw))
-
-    assert options["departments"] == ["vdi", "Database"]
-    assert options["defaults"] == {
+    assert defaults == {
         "department": "vdi",
         "location": "Hyderabad",
-        "site": "HYD",
+        "site": "hyd",
+        "ip_address": "10.20.30.7",
     }
 
 
-@pytest.mark.parametrize("missing_key", ["departments", "locations", "sites"])
-def test_missing_list_is_rejected(tmp_path: Path, missing_key: str) -> None:
-    raw = _valid_raw()
-    del raw[missing_key]
+def test_missing_keys_default_to_empty_strings(tmp_path: Path) -> None:
+    defaults = load_inputs(_write_config(tmp_path, {"inputs": {"department": "VDI"}}))
 
-    with pytest.raises(ConfigError, match="non-empty list"):
-        load_options(_write_config(tmp_path, raw))
+    assert defaults["department"] == "VDI"
+    assert all(defaults[key] == "" for key in ("location", "site", "ip_address"))
 
 
-@pytest.mark.parametrize("bad_value", ["VDI", [], ["VDI", ""], ["VDI", 3]])
-def test_invalid_lists_are_rejected(tmp_path: Path, bad_value: object) -> None:
-    raw = _valid_raw()
-    raw["departments"] = bad_value
+def test_missing_file_returns_empty_defaults(tmp_path: Path) -> None:
+    defaults = load_inputs(tmp_path / "missing.json")
 
-    with pytest.raises(ConfigError):
-        load_options(_write_config(tmp_path, raw))
-
-
-def test_duplicate_values_are_rejected_case_insensitively(tmp_path: Path) -> None:
-    raw = _valid_raw()
-    raw["locations"] = ["Hyderabad", "hyderabad"]
-
-    with pytest.raises(ConfigError, match="duplicate"):
-        load_options(_write_config(tmp_path, raw))
-
-
-def test_default_outside_the_option_list_is_rejected(tmp_path: Path) -> None:
-    raw = _valid_raw()
-    raw["defaults"] = {"department": "Unknown"}
-
-    with pytest.raises(ConfigError, match="is not in 'departments'"):
-        load_options(_write_config(tmp_path, raw))
-
-
-@pytest.mark.parametrize("bad_defaults", ["VDI", [], {"department": ""}, {"site": 3}])
-def test_invalid_defaults_are_rejected(tmp_path: Path, bad_defaults: object) -> None:
-    raw = _valid_raw()
-    raw["defaults"] = bad_defaults
-
-    with pytest.raises(ConfigError):
-        load_options(_write_config(tmp_path, raw))
-
-
-def test_missing_configuration_file_is_reported(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match="not found"):
-        load_options(tmp_path / "missing.json")
+    assert defaults == {
+        "department": "",
+        "location": "",
+        "site": "",
+        "ip_address": "",
+    }
 
 
 def test_malformed_configuration_is_reported(tmp_path: Path) -> None:
-    path = tmp_path / "options.json"
+    path = tmp_path / "inputs.json"
     path.write_text("{not json", encoding="utf-8")
 
     with pytest.raises(ConfigError, match="not valid JSON"):
-        load_options(path)
+        load_inputs(path)
 
 
 @pytest.mark.parametrize("root", [[], "text", 3, None])
 def test_root_must_be_an_object(tmp_path: Path, root: object) -> None:
     with pytest.raises(ConfigError, match="root must be a JSON object"):
-        parse_options(root)
+        parse_inputs(root)
 
 
-def test_unreadable_configuration_path_is_reported(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match="not found"):
-        load_options(tmp_path)  # a directory is not a file
+@pytest.mark.parametrize("bad_value", [3, [], {}, True])
+def test_input_values_must_be_strings(tmp_path: Path, bad_value: object) -> None:
+    raw = {"inputs": {"department": bad_value}}
+
+    with pytest.raises(ConfigError, match="must be a string"):
+        load_inputs(_write_config(tmp_path, raw))
+
+
+def test_inputs_object_must_be_an_object(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="'inputs' must be a JSON object"):
+        parse_inputs({"inputs": []})

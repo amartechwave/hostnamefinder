@@ -1,0 +1,8 @@
+{
+  "inputs": {
+    "department": "VDI",
+    "location": "Hyderabad",
+    "site": "HYD",
+    "ip_address": "10.20.30.145"
+  }
+}

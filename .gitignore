@@ -12,9 +12,11 @@ venv/
 .env
 
 # Local registry data may contain internal infrastructure details.
-# Only committed *.example.json templates are allowed.
+# Only committed *.example.json / *.example.csv templates are allowed.
 data/*.json
+data/*.csv
 !data/*.example.json
+!data/*.example.csv
 
 # Streamlit local secrets
 .streamlit/secrets.toml
