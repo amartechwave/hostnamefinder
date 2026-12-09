@@ -4,6 +4,76 @@ A lightweight, local-first Python application for infrastructure administrators 
 
 > **Current direction:** Python + Streamlit. The initial application does not require Node.js, npm, React or a separate JavaScript frontend.
 
+## Quick start — run and see the application
+
+Everything runs locally in Python. No Node.js, npm or separate frontend is required.
+
+### 1. Open PowerShell in the project folder
+
+```powershell
+cd "C:\Users\tamaranadhareddy\OneDrive - TECHWAVE\Desktop\MyProjects\hostname_generator"
+```
+
+### 2. Install the dependencies (once)
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+`streamlit` is required to run the app; `pytest` is only needed for the tests.
+
+### 3. Start the application
+
+```powershell
+python -m streamlit run app.py
+```
+
+Expected terminal output (the port and network address may differ):
+
+```text
+  You can now view your Streamlit app in your browser.
+
+  Local URL: http://localhost:8501
+  Network URL: http://192.168.0.10:8501
+```
+
+### 4. Open it in the browser
+
+- Streamlit normally opens `http://localhost:8501` automatically.
+- If it does not, open that URL manually.
+- If port 8501 is already in use, run
+  `python -m streamlit run app.py --server.port 8502`
+  and open `http://localhost:8502`.
+
+### 5. Try the first flow
+
+1. Keep the defaults (**VDI / Hyderabad / HYD / 10.20.30.145**) or select your own values.
+2. Click **Generate hostname** → the page shows `VDI-HYD-HYD-145`.
+3. Review **Local duplicate check** → with an empty registry you will see
+   “No duplicate hostname or IP found in the local registry.”
+4. Click **Save to local registry** → the status becomes **Recorded** and the
+   entry appears under **Local registry**.
+5. Use the copy icon on the code block to copy the hostname, and
+   **Download CSV** to export the saved records.
+
+### 6. Stop the application
+
+Press `Ctrl+C` in the PowerShell window running Streamlit.
+
+> `data/hostname_registry.json` is local and excluded from Git. If it is
+> missing, the app treats the registry as empty; it is created on the first
+> successful save.
+
+### Run the automated tests
+
+```powershell
+python -m pip install pytest
+python -m pytest -v
+```
+
+Detailed setup, virtual-environment notes and troubleshooting are in
+Section 7 and Section 12.
+
 ## 1. Purpose
 
 During server builds, administrators commonly assemble hostnames manually from department, location, site and the server's IPv4 address. This application automates that repeatable step and helps identify duplicate hostnames or IP addresses before a record is saved.
