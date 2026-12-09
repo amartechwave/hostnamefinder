@@ -114,6 +114,7 @@ The initial structure is intentionally small and may evolve as features are adde
 ```text
 hostname-generator/
 ├── app.py
+├── config_loader.py
 ├── hostname_service.py
 ├── duplicate_checker.py
 ├── registry_store.py
@@ -123,6 +124,7 @@ hostname-generator/
 │   ├── hostname_registry.example.json
 │   └── hostname_registry.json
 ├── tests/
+│   ├── test_config_loader.py
 │   ├── test_hostname_service.py
 │   ├── test_duplicate_checker.py
 │   └── test_registry_store.py
@@ -211,6 +213,11 @@ The initial version uses local configuration and registry files.
 
 The application should handle missing, malformed or inaccessible files with a clear message. It must not silently discard existing records. Keep sample data distinct from real registry data.
 
+Configuration is validated: each option list must be non-empty, must contain
+only non-empty strings, and must not contain duplicates. Defaults are matched
+case-insensitively and must exist in their lists. Malformed configuration stops
+the app with a clear message instead of guessing.
+
 A missing registry file is treated as an empty registry (first run). Malformed
 JSON, invalid hostname/IP entries and read errors are reported clearly, and
 hostname generation continues to work even when duplicate checking is
@@ -267,8 +274,9 @@ This document describes the intended application and staged development plan. Up
 | Streamlit UI | Implemented — Phase 1 (inputs, generate, copy, reset, error messages) |
 | Hostname-generation service | Implemented — manually verified; automated tests pending (Phase 2) |
 | CSV/JSON duplicate checking | Implemented — read-only checks verified manually (save pending Phase 3) |
+| Configurable department/location/site options | Implemented — validated `config/options.json`, sidebar summary, naming-convention help |
 | Local history and save | Implemented — explicit save, atomic write, search and CSV export verified |
-| Automated tests | Implemented — Phase 2/3, 64 pytest tests |
+| Automated tests | Implemented — Phase 2–4, 87 pytest tests |
 | SQLite | Optional future phase |
 | FastAPI API | Optional future phase |
 | Docker | Future phase |

@@ -1,19 +1,19 @@
-"""Streamlit UI for the LogicMonitor Hostname Generator (Phase 1).
+"""Streamlit UI for the LogicMonitor Hostname Generator.
 
-The UI only collects input and displays results. All naming and validation
-rules live in :mod:`hostname_service` so the deterministic logic stays the
-single source of truth.
+The UI only collects input and displays results. All naming, validation,
+duplicate and persistence rules live in their own modules so the deterministic
+logic stays the single source of truth.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
+from config_loader import ConfigError, load_options
 from duplicate_checker import DuplicateReport, RegistryError, check_duplicates, load_registry
 from hostname_service import Hostname, HostnameError, generate_hostname
 from registry_store import SaveError, records_to_csv, save_record
@@ -22,12 +22,6 @@ LOGGER = logging.getLogger("hostname_generator")
 
 CONFIG_PATH = Path(__file__).resolve().parent / "config" / "options.json"
 REGISTRY_PATH = Path(__file__).resolve().parent / "data" / "hostname_registry.json"
-
-LIST_KEYS = ("departments", "locations", "sites")
-
-
-class ConfigError(RuntimeError):
-    """Raised when config/options.json cannot be used."""
 
 
 def _configure_logging() -> None:
@@ -40,46 +34,9 @@ def _configure_logging() -> None:
 
 
 @st.cache_data(show_spinner=False)
-def load_options(path: str) -> dict[str, Any]:
-    """Read and validate the dropdown configuration file.
-
-    Raises:
-        ConfigError: The file is missing, unreadable, malformed or incomplete.
-    """
-    config_file = Path(path)
-    if not config_file.is_file():
-        raise ConfigError(f"Configuration file not found: {config_file}")
-
-    try:
-        raw = json.loads(config_file.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ConfigError(
-            f"Configuration file is not valid JSON: {config_file}"
-        ) from exc
-    except OSError as exc:
-        raise ConfigError(
-            f"Could not read configuration file: {config_file}"
-        ) from exc
-
-    if not isinstance(raw, dict):
-        raise ConfigError("Configuration root must be a JSON object.")
-
-    options: dict[str, Any] = {}
-    for key in LIST_KEYS:
-        values = raw.get(key)
-        if (
-            not isinstance(values, list)
-            or not values
-            or not all(isinstance(value, str) and value.strip() for value in values)
-        ):
-            raise ConfigError(
-                f"Configuration '{key}' must be a non-empty list of strings."
-            )
-        options[key] = [value.strip() for value in values]
-
-    defaults = raw.get("defaults", {})
-    options["defaults"] = defaults if isinstance(defaults, dict) else {}
-    return options
+def _load_options_cached(path: str) -> dict[str, Any]:
+    """Cache the small configuration file across reruns."""
+    return load_options(path)
 
 
 def _init_state(options: dict[str, Any], defaults: dict[str, Any]) -> None:
@@ -150,6 +107,7 @@ def _render_check() -> None:
     check_error: str | None = st.session_state.get("check_error")
     registry_empty = bool(st.session_state.get("registry_empty", False))
 
+    st.divider()
     st.subheader("Local duplicate check")
     if check_error:
         st.warning(f"Local duplicate check unavailable: {check_error}")
@@ -219,6 +177,7 @@ def _render_save() -> None:
     save_error: str | None = st.session_state.get("save_error")
     blocked = st.session_state.get("check_error") or report is None or not report.is_clear
 
+    st.divider()
     st.subheader("Record")
     if recorded:
         saved = st.session_state.get("saved_record")
@@ -248,6 +207,7 @@ def _render_save() -> None:
 
 def _render_history() -> None:
     """Show the local registry with case-insensitive search and CSV export."""
+    st.divider()
     st.subheader("Local registry")
     try:
         registry = load_registry(REGISTRY_PATH)
@@ -331,6 +291,33 @@ def _render_status() -> None:
     )
 
 
+def _render_sidebar(options: dict[str, Any]) -> None:
+    """Persistent context: convention, status meanings and config summary."""
+    with st.sidebar:
+        st.header("About")
+        st.markdown(
+            "Generate server hostnames as **DDD-LLL-SSS-NNN** and check them "
+            "against a local registry."
+        )
+        st.markdown(
+            "**Status**\n"
+            "- **Generated** — calculated\n"
+            "- **Checked** — compared with local records\n"
+            "- **Recorded** — saved successfully"
+        )
+        st.divider()
+        st.caption(f"Departments: {len(options['departments'])}")
+        st.caption(f"Locations: {len(options['locations'])}")
+        st.caption(f"Sites: {len(options['sites'])}")
+        st.caption("Config: `config/options.json`")
+        st.caption("Registry: `data/hostname_registry.json`")
+        st.divider()
+        st.caption(
+            "This helper does not provision servers, allocate IP addresses, "
+            "change DNS or modify LogicMonitor devices."
+        )
+
+
 def main() -> None:
     """Render the hostname-generation page."""
     _configure_logging()
@@ -348,14 +335,27 @@ def main() -> None:
         "Local hostname generation, duplicate checks and explicit saving. "
         "Saved records are listed below and can be exported to CSV."
     )
+    with st.expander("Naming convention"):
+        st.markdown(
+            "| Segment | Rule |\n"
+            "|---|---|\n"
+            "| DDD | First three characters of the department |\n"
+            "| LLL | First three characters of the location |\n"
+            "| SSS | First three characters of the site |\n"
+            "| NNN | Final IPv4 octet, formatted as three digits |"
+        )
+        st.caption(
+            "Example: VDI / Hyderabad / HYD / 10.20.30.145 → `VDI-HYD-HYD-145`"
+        )
 
     try:
-        options = load_options(str(CONFIG_PATH))
+        options = _load_options_cached(str(CONFIG_PATH))
     except ConfigError as exc:
         LOGGER.error("Configuration error: %s", exc)
         st.error(str(exc))
         st.stop()
 
+    _render_sidebar(options)
     defaults = options["defaults"]
     _init_state(options, defaults)
 
@@ -386,6 +386,12 @@ def main() -> None:
             help="Only IPv4 addresses are supported. The final octet becomes NNN.",
         )
         submitted = st.form_submit_button("Generate hostname", type="primary")
+
+    if not st.session_state.get("result") and not st.session_state.get("error"):
+        st.caption(
+            "Nothing is saved automatically. Generate a hostname, review the "
+            "local check, then save it explicitly."
+        )
 
     if submitted:
         st.session_state["recorded"] = False
