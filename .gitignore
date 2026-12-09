@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Secrets and local environment (never commit the real .env)
+.env
+
+# Local registry data may contain internal infrastructure details.
+# Only committed *.example.json templates are allowed.
+data/*.json
+!data/*.example.json
+
+# Streamlit local secrets
+.streamlit/secrets.toml
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

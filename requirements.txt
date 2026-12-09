@@ -1,0 +1,5 @@
+# Runtime dependency
+streamlit>=1.40
+
+# Development/test dependency
+pytest>=8.0
